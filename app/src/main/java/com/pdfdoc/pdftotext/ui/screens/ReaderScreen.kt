@@ -18,9 +18,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.platform.LocalTextStyle
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -241,7 +241,7 @@ fun ReaderScreen(
                 value = page.text,
                 onValueChange = { onUpdatePageText(currentIndex, it, false) },
                 label = { Text("Editable Text (पेज ${page.pageNumber})") },
-                textStyle = LocalTextStyle.current.copy(fontSize = fontSize.sp, lineHeight = (fontSize * 1.45f).sp),
+                textStyle = TextStyle().copy(fontSize = fontSize.sp, lineHeight = (fontSize * 1.45f).sp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 240.dp)
