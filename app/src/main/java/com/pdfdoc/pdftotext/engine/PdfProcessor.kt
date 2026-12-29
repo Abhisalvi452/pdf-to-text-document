@@ -94,7 +94,7 @@ class PdfProcessor(private val context: Context) {
             // If unlocked with password, save decrypted temp copy for Android PdfRenderer
             val renderFile = if (!password.isNullOrEmpty()) {
                 val dec = File(context.cacheDir, "current_decrypted.pdf")
-                pdDoc.isAllSecurityToBeRemoved = true
+                pdDoc.setAllSecurityToBeRemoved(true)
                 pdDoc.save(dec)
                 dec
             } else tempPdf
