@@ -152,8 +152,10 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                                 onReOcrPage = { idx ->
-                                    val target = pages.getOrNull(idx) ?: return@onReOcrPage
-                                    val imgPath = target.imagePath ?: return@onReOcrPage
+                                    val target = pages.getOrNull(idx)
+                                    if (target == null) return
+                                    val imgPath = target.imagePath
+                                    if (imgPath == null) return
                                     scope.launch {
                                         progress = ProcessingProgress(idx + 1, pages.size, "पेज ${target.pageNumber} का दोबारा OCR...")
                                         val reText = processor.reOcrPage(imgPath, selectedLanguage)

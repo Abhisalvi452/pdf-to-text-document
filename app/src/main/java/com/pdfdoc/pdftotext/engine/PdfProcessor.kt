@@ -68,7 +68,7 @@ class PdfProcessor(private val context: Context) {
         var renderer: PdfRenderer? = null
 
         try {
-            pdDoc = try {
+            val doc: PDDocument = try {
                 if (password.isNullOrEmpty()) PDDocument.load(tempPdf)
                 else PDDocument.load(tempPdf, password)
             } catch (e: InvalidPasswordException) {
@@ -79,8 +79,9 @@ class PdfProcessor(private val context: Context) {
             } catch (e: Exception) {
                 return@withContext ProcessResult.Failure(PdfLoadError.CorruptPdf)
             }
+            pdDoc = doc
 
-            val totalInPdf = pdDoc.numberOfPages
+            val totalInPdf = doc.numberOfPages
             if (totalInPdf <= 0) {
                 return@withContext ProcessResult.Failure(PdfLoadError.CorruptPdf)
             }
@@ -94,8 +95,8 @@ class PdfProcessor(private val context: Context) {
             // If unlocked with password, save decrypted temp copy for Android PdfRenderer
             val renderFile = if (!password.isNullOrEmpty()) {
                 val dec = File(context.cacheDir, "current_decrypted.pdf")
-                pdDoc.setAllSecurityToBeRemoved(true)
-                pdDoc.save(dec)
+                doc.setAllSecurityToBeRemoved(true)
+                doc.save(dec)
                 dec
             } else tempPdf
 
@@ -113,7 +114,7 @@ class PdfProcessor(private val context: Context) {
                 stripper.startPage = pageNum
                 stripper.endPage = pageNum
                 val extractedRaw = try {
-                    stripper.getText(pdDoc).trim()
+                    stripper.getText(doc).trim()
                 } catch (_: Exception) {
                     ""
                 }
@@ -128,8 +129,8 @@ class PdfProcessor(private val context: Context) {
                 val isLikelyTextPage = extractedRaw.replace("\\s+".toRegex(), "").length >= 25
                 val pageContent = if (isLikelyTextPage) {
                     val hasImg = try {
-                        pdDoc.getPage(i).resources.xObjectNames.any {
-                            pdDoc.getPage(i).resources.isImageXObject(it)
+                        doc.getPage(i).resources.xObjectNames.any {
+                            doc.getPage(i).resources.isImageXObject(it)
                         }
                     } catch (_: Exception) {
                         false
