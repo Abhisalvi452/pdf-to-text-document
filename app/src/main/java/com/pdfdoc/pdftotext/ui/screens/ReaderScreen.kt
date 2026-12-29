@@ -1,0 +1,339 @@
+package com.pdfdoc.pdftotext.ui.screens
+
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.pdfdoc.pdftotext.data.DoubtWord
+import com.pdfdoc.pdftotext.data.PageContent
+import com.pdfdoc.pdftotext.engine.OfflineTextFixer
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ReaderScreen(
+    pages: List<PageContent>,
+    currentIndex: Int,
+    darkMode: Boolean,
+    warningMessage: String?,
+    onToggleDarkMode: () -> Unit,
+    onIndexChange: (Int) -> Unit,
+    onUpdatePageText: (Int, String, Boolean) -> Unit,
+    onUndoPage: (Int) -> Unit,
+    onDeletePage: (Int) -> Unit,
+    onReOcrPage: (Int) -> Unit,
+    onOpenExport: () -> Unit,
+    onBackHome: () -> Unit
+) {
+    val page = pages.getOrNull(currentIndex) ?: return
+    var fontSize by remember { mutableStateOf(16f) }
+    var searchQuery by remember { mutableStateOf("") }
+    var showSearch by remember { mutableStateOf(false) }
+    var showPreviewDiff by remember { mutableStateOf(false) }
+    var selectedDoubt by remember { mutableStateOf<DoubtWord?>(null) }
+    val clipboard = LocalClipboardManager.current
+
+    val doubts = remember(page.text) { OfflineTextFixer.findDoubtWords(page.text) }
+
+    val pageBitmap = remember(page.imagePath) {
+        page.imagePath?.let { BitmapFactory.decodeFile(it) }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        TopAppBar(
+            title = {
+                Text("पेज ${page.pageNumber}/${pages.size} (${page.source})", fontSize = 15.sp)
+            },
+            navigationIcon = {
+                IconButton(onClick = onBackHome) {
+                    Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                }
+            },
+            actions = {
+                IconButton(onClick = { showSearch = !showSearch }) {
+                    Icon(Icons.Default.Search, contentDescription = "Search")
+                }
+                IconButton(onClick = { fontSize = (fontSize - 2f).coerceAtLeast(12f) }) {
+                    Icon(Icons.Default.Remove, contentDescription = "A-")
+                }
+                IconButton(onClick = { fontSize = (fontSize + 2f).coerceAtLeast(12f).coerceAtMost(28f) }) {
+                    Icon(Icons.Default.Add, contentDescription = "A+")
+                }
+                IconButton(onClick = onToggleDarkMode) {
+                    Icon(
+                        if (darkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
+                        contentDescription = "Theme"
+                    )
+                }
+            }
+        )
+
+        if (!warningMessage.isNullOrBlank()) {
+            Text(
+                text = warningMessage,
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFFFFF3CD))
+                    .padding(8.dp),
+                color = Color(0xFF5D4037)
+            )
+        }
+
+        if (showSearch) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("शब्द खोजें (Search word)...") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Top: Original Page Image
+            if (pageBitmap != null) {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Image(
+                        bitmap = pageBitmap.asImageBitmap(),
+                        contentDescription = "Original Page",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                }
+            }
+
+            // Offline Fix & Formatting Toolbar
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Button(
+                    onClick = {
+                        val fixed = OfflineTextFixer.autoFix(page.text)
+                        onUpdatePageText(currentIndex, fixed, true)
+                        showPreviewDiff = true
+                    },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                ) {
+                    Text("ऑफ़लाइन Fix", fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    onClick = { onUndoPage(currentIndex) },
+                    enabled = page.previousText != null,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Text("Undo", fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    onClick = { onReOcrPage(currentIndex) },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Text("Re-OCR", fontSize = 12.sp)
+                }
+            }
+
+            // Quick Formatting Bar
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                AssistChip(
+                    onClick = { onUpdatePageText(currentIndex, "# " + page.text, true) },
+                    label = { Text("H1", fontSize = 12.sp) }
+                )
+                AssistChip(
+                    onClick = { onUpdatePageText(currentIndex, page.text + "\n• ", true) },
+                    label = { Text("• Bullet", fontSize = 12.sp) }
+                )
+                AssistChip(
+                    onClick = { clipboard.setText(AnnotatedString(page.text)) },
+                    label = { Text("Copy Page", fontSize = 12.sp) }
+                )
+                AssistChip(
+                    onClick = {
+                        val all = pages.joinToString("\n\n---\n\n") { it.text }
+                        clipboard.setText(AnnotatedString(all))
+                    },
+                    label = { Text("Copy All", fontSize = 12.sp) }
+                )
+            }
+
+            // Highlighted Doubt Words (yellow tap-to-fix chips)
+            if (doubts.isNotEmpty()) {
+                Text(
+                    "संशय वाले शब्द (टैप करके ठीक करें):",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    doubts.take(5).forEach { doubt ->
+                        Surface(
+                            color = Color(0xFFFFF176),
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier.clickable { selectedDoubt = doubt }
+                        ) {
+                            Text(
+                                text = doubt.word,
+                                color = Color.Black,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Search Highlight Preview
+            if (searchQuery.isNotBlank()) {
+                val highlighted = buildAnnotatedString {
+                    append(page.text)
+                    val lower = page.text.lowercase()
+                    val q = searchQuery.lowercase()
+                    var start = 0
+                    while (true) {
+                        val idx = lower.indexOf(q, start)
+                        if (idx < 0) break
+                        addStyle(SpanStyle(background = Color(0xFFFFEB3B), color = Color.Black), idx, idx + q.length)
+                        start = idx + q.length
+                    }
+                }
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Text(highlighted, fontSize = fontSize.sp, modifier = Modifier.padding(10.dp))
+                }
+            }
+
+            // Bottom: Editable Document Text
+            OutlinedTextField(
+                value = page.text,
+                onValueChange = { onUpdatePageText(currentIndex, it, false) },
+                label = { Text("Editable Text (पेज ${page.pageNumber})") },
+                textStyle = LocalTextStyle.current.copy(fontSize = fontSize.sp, lineHeight = (fontSize * 1.45f).sp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 240.dp)
+            )
+        }
+
+        // Bottom Navigation + Actions Bar
+        Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                OutlinedButton(
+                    onClick = { onIndexChange((currentIndex - 1).coerceAtLeast(0)) },
+                    enabled = currentIndex > 0
+                ) { Text("पिछला") }
+
+                IconButton(
+                    onClick = { onDeletePage(currentIndex) },
+                    enabled = pages.size > 1
+                ) {
+                    Icon(Icons.Default.Delete, contentDescription = "Delete Page")
+                }
+
+                Button(onClick = onOpenExport) {
+                    Text("Export")
+                }
+
+                OutlinedButton(
+                    onClick = { onIndexChange((currentIndex + 1).coerceAtMost(pages.lastIndex)) },
+                    enabled = currentIndex < pages.lastIndex
+                ) { Text("अगला") }
+            }
+        }
+    }
+
+    if (showPreviewDiff && page.previousText != null) {
+        AlertDialog(
+            onDismissRequest = { showPreviewDiff = false },
+            title = { Text("Before / After Preview") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("पहले (Before):", fontWeight = FontWeight.Bold)
+                    Text(page.previousText.take(300), fontSize = 12.sp)
+                    Text("अब (After):", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(page.text.take(300), fontSize = 12.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPreviewDiff = false }) { Text("रखें (Keep)") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    onUndoPage(currentIndex)
+                    showPreviewDiff = false
+                }) { Text("Undo") }
+            }
+        )
+    }
+
+    selectedDoubt?.let { doubt ->
+        AlertDialog(
+            onDismissRequest = { selectedDoubt = null },
+            title = { Text("शब्द सुधारें: ${doubt.word}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (doubt.suggestions.isEmpty()) {
+                        Text("कोई ऑटो सुझाव नहीं मिला। आप नीचे एडिटर में इसे सीधे बदल सकते हैं।")
+                    } else {
+                        doubt.suggestions.forEach { sug ->
+                            Button(
+                                onClick = {
+                                    val updated = page.text.replaceFirst(doubt.word, sug)
+                                    onUpdatePageText(currentIndex, updated, true)
+                                    selectedDoubt = null
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(sug)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { selectedDoubt = null }) { Text("बंद करें") }
+            }
+        )
+    }
+}
