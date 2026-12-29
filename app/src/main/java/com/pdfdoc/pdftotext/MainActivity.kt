@@ -153,20 +153,21 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onReOcrPage = { idx ->
                                     val target = pages.getOrNull(idx)
-                                    if (target == null) return
-                                    val imgPath = target.imagePath
-                                    if (imgPath == null) return
-                                    scope.launch {
-                                        progress = ProcessingProgress(idx + 1, pages.size, "पेज ${target.pageNumber} का दोबारा OCR...")
-                                        val reText = processor.reOcrPage(imgPath, selectedLanguage)
-                                        progress = null
-                                        if (reText.isNotBlank()) {
-                                            pages = pages.mapIndexed { i, item ->
-                                                if (i == idx) item.copy(previousText = item.text, text = reText, source = "OCR")
-                                                else item
+                                    val imgPath = target?.imagePath
+                                    if (target != null && imgPath != null) {
+                                        val docName = target.pageNumber
+                                        scope.launch {
+                                            progress = ProcessingProgress(docName, pages.size, "पेज $docName का दोबारा OCR...")
+                                            val reText = processor.reOcrPage(imgPath, selectedLanguage)
+                                            progress = null
+                                            if (reText.isNotBlank()) {
+                                                pages = pages.mapIndexed { i, item ->
+                                                    if (i == idx) item.copy(previousText = item.text, text = reText, source = "OCR")
+                                                    else item
+                                                }
+                                            } else {
+                                                Toast.makeText(this@MainActivity, "कोई टेक्स्ट नहीं मिला", Toast.LENGTH_SHORT).show()
                                             }
-                                        } else {
-                                            Toast.makeText(this@MainActivity, "कोई टेक्स्ट नहीं मिला", Toast.LENGTH_SHORT).show()
                                         }
                                     }
                                 },
