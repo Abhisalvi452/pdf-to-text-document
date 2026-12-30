@@ -129,35 +129,36 @@ object AiService {
             }
         }.take(24000)
 
-        val prompt = buildString {
-            appendLine("Analyze this document (Hindi + English) and return STRICT VALID JSON ONLY (no markdown fences, no commentary).")
-            appendLine("Determine if it contains questions/answers, MCQs, exam paper, or study material suitable for a Telegram Quiz Bot.")
-            appendLine("Use this EXACT JSON schema:")
-            appendLine("{")
-            appendLine("  "source_title": "$sourceTitle",")
-            appendLine("  "is_quiz_document": true,")
-            appendLine("  "document_type": "MCQ_EXAM | QA_BOOK | NOTES | TABLE | GENERAL",")
-            appendLine("  "summary": "short 1-2 line summary in Hindi/English",")
-            appendLine("  "total_questions": 0,")
-            appendLine("  "questions": [")
-            appendLine("    {")
-            appendLine("      "id": 1,")
-            appendLine("      "page": 1,")
-            appendLine("      "question_en": "max 250 chars",")
-            appendLine("      "question_hi": "max 250 chars",")
-            appendLine("      "options_en": ["opt1", "opt2", "opt3", "opt4"],")
-            appendLine("      "options_hi": ["विकल्प1", "विकल्प2", "विकल्प3", "विकल्प4"],")
-            appendLine("      "correct_index": 0,")
-            appendLine("      "explanation_en": "max 180 chars",")
-            appendLine("      "explanation_hi": "max 180 chars"")
-            appendLine("    }")
-            appendLine("  ]")
-            appendLine("}")
-            appendLine("If exact answers are in the text use them; if it is notes/book without MCQs, extract up to 10 high-quality factual MCQs grounded strictly in the text. Keep options count exactly 4 and correct_index 0..3.")
-            appendLine()
-            appendLine("DOCUMENT TEXT:")
-            appendLine(combined)
-        }
+        val safeTitle = JSONObject.quote(sourceTitle)
+        val prompt = """
+Analyze this document (Hindi + English) and return STRICT VALID JSON ONLY (no markdown fences, no commentary).
+Determine if it contains questions/answers, MCQs, exam paper, or study material suitable for a Telegram Quiz Bot.
+Use this EXACT JSON schema:
+{
+  "source_title": $safeTitle,
+  "is_quiz_document": true,
+  "document_type": "MCQ_EXAM | QA_BOOK | NOTES | TABLE | GENERAL",
+  "summary": "short 1-2 line summary in Hindi/English",
+  "total_questions": 0,
+  "questions": [
+    {
+      "id": 1,
+      "page": 1,
+      "question_en": "max 250 chars",
+      "question_hi": "max 250 chars",
+      "options_en": ["opt1", "opt2", "opt3", "opt4"],
+      "options_hi": ["विकल्प1", "विकल्प2", "विकल्प3", "विकल्प4"],
+      "correct_index": 0,
+      "explanation_en": "max 180 chars",
+      "explanation_hi": "max 180 chars"
+    }
+  ]
+}
+If exact answers are in the text use them; if it is notes/book without MCQs, extract up to 10 high-quality factual MCQs grounded strictly in the text. Keep options count exactly 4 and correct_index 0..3.
+
+DOCUMENT TEXT:
+$combined
+""".trimIndent()
 
         val rawRes = callAi(config, prompt, null)
         if (rawRes.isFailure) return@withContext Result.failure(rawRes.exceptionOrNull()!!)
@@ -261,8 +262,7 @@ object AiService {
     private fun stripCodeFences(s: String): String {
         val trimmed = s.trim()
         if (trimmed.startsWith("```")) {
-            val firstNl = trimmed.indexOf('
-')
+            val firstNl = trimmed.indexOf('\n')
             val withoutOpen = if (firstNl >= 0) trimmed.substring(firstNl + 1) else trimmed
             return withoutOpen.removeSuffix("```").trim()
         }
