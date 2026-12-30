@@ -5,12 +5,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -30,8 +31,11 @@ fun HomeScreen(
     onPickImages: () -> Unit,
     onOpenAiSettings: () -> Unit,
     onOpenRecent: (RecentFile) -> Unit,
+    onDeleteRecent: (RecentFile) -> Unit,
+    onClearAllRecents: () -> Unit,
     errorText: String?
 ) {
+    var showClearConfirm by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -120,11 +124,29 @@ fun HomeScreen(
             }
         }
 
-        Text(
-            text = "हाल की फ़ाइलें (Recent & Saved)",
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "हाल की फ़ाइलें (Recent & Saved)",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            if (recentFiles.isNotEmpty()) {
+                TextButton(
+                    onClick = { showClearConfirm = true },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "Clear All",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        }
 
         if (recentFiles.isEmpty()) {
             Text(
@@ -140,7 +162,7 @@ fun HomeScreen(
                             .clickable { onOpenRecent(item) }
                     ) {
                         Row(
-                            modifier = Modifier.padding(14.dp),
+                            modifier = Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(Icons.Default.Description, contentDescription = null)
@@ -153,10 +175,43 @@ fun HomeScreen(
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                                 )
                             }
+                            IconButton(onClick = { onDeleteRecent(item) }) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = "Delete History Item",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            title = { Text("Clear All History?") },
+            text = {
+                Text("क्या आप वाकई सभी Recent & Saved history items और उनके cached files डिलीट करना चाहते हैं?")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showClearConfirm = false
+                        onClearAllRecents()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Clear All")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }

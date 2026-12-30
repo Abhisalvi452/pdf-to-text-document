@@ -30,13 +30,28 @@ class RecentFilesStore(context: Context) {
 
     fun add(file: RecentFile) {
         val current = getAll().filterNot {
-            (file.projectId.isNotBlank() && it.projectId == file.projectId) ||
-                it.uriString == file.uriString
+            if (file.projectId.isNotBlank()) it.projectId == file.projectId
+            else it.projectId.isBlank() && it.uriString == file.uriString
         }.toMutableList()
         current.add(0, file)
-        val trimmed = current.take(20)
+        persist(current.take(20))
+    }
+
+    fun remove(projectId: String, uriString: String) {
+        val current = getAll().filterNot {
+            if (projectId.isNotBlank()) it.projectId == projectId
+            else it.projectId.isBlank() && it.uriString == uriString
+        }
+        persist(current)
+    }
+
+    fun clearAll() {
+        prefs.edit().remove(key).apply()
+    }
+
+    private fun persist(list: List<RecentFile>) {
         val arr = JSONArray()
-        trimmed.forEach {
+        list.forEach {
             arr.put(
                 JSONObject()
                     .put("uri", it.uriString)

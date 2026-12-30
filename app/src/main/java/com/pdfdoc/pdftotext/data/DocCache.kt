@@ -110,4 +110,30 @@ class DocCache(private val context: Context) {
             null
         }
     }
+
+    fun delete(projectId: String) {
+        if (projectId.isBlank()) return
+        try {
+            val projDir = File(rootDir(), projectId)
+            if (projDir.exists()) {
+                projDir.deleteRecursively()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun clearAll() {
+        try {
+            val root = rootDir()
+            if (root.exists()) {
+                root.listFiles()?.forEach { child ->
+                    try {
+                        child.deleteRecursively()
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
 }

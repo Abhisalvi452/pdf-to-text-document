@@ -74,13 +74,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            fun openPdfPreview(uri: Uri, password: String? = null) {
+            fun openPdfPreview(uri: Uri, password: String? = null, forceNewProjectId: Boolean = false) {
+                val isNewTask = forceNewProjectId || currentUri != uri || currentProjectId.isBlank()
                 currentUri = uri
                 errorText = null
                 warningText = null
                 val name = resolveFileName(uri)
                 currentDocName = name.substringBeforeLast('.')
-                currentProjectId = docCache.projectIdFor(uri.toString())
+                if (isNewTask) {
+                    currentProjectId = docCache.projectIdFor("${uri}_${System.currentTimeMillis()}")
+                }
 
                 scope.launch {
                     progress = ProcessingProgress(0, 1, "PDF पेज प्रीव्यू बन रहा है...")
@@ -135,20 +138,8 @@ class MainActivity : ComponentActivity() {
                     try {
                         contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     } catch (_: Exception) {}
-                    val pid = docCache.projectIdFor(uri.toString())
-                    val cached = docCache.load(pid)
-                    if (cached != null && cached.pages.isNotEmpty()) {
-                        currentUri = uri
-                        currentProjectId = pid
-                        currentDocName = cached.name
-                        pages = cached.pages
-                        analysisSummary = cached.analysisSummary
-                        quizJson = cached.quizJson
-                        currentIndex = 0
-                        Toast.makeText(this@MainActivity, "Saved analysis से तुरंत खुल गया (बिना re-scan)!", Toast.LENGTH_SHORT).show()
-                    } else {
-                        openPdfPreview(uri)
-                    }
+                    // Always start a fresh task when browsing a PDF (never auto-load cache)
+                    openPdfPreview(uri, password = null, forceNewProjectId = true)
                 }
             }
 
@@ -156,7 +147,7 @@ class MainActivity : ComponentActivity() {
                 if (uris.isNotEmpty()) {
                     currentUri = uris.first()
                     currentDocName = "Images_${System.currentTimeMillis() % 100000}"
-                    currentProjectId = docCache.projectIdFor(uris.joinToString("|"))
+                    currentProjectId = docCache.projectIdFor("${uris.joinToString("|")}_${System.currentTimeMillis()}")
                     scope.launch {
                         progress = ProcessingProgress(0, uris.size, "फ़ोटो प्रोसेस हो रही हैं...")
                         when (val res = processor.processImages(uris, selectedLanguage) { p -> progress = p }) {
@@ -334,8 +325,20 @@ class MainActivity : ComponentActivity() {
                                         quizJson = cached.quizJson
                                         currentIndex = 0
                                     } else {
-                                        openPdfPreview(Uri.parse(rf.uriString))
+                                        openPdfPreview(Uri.parse(rf.uriString), forceNewProjectId = true)
                                     }
+                                },
+                                onDeleteRecent = { rf ->
+                                    if (rf.projectId.isNotBlank()) docCache.delete(rf.projectId)
+                                    recentsStore.remove(rf.projectId, rf.uriString)
+                                    recentFiles = recentsStore.getAll()
+                                    Toast.makeText(this@MainActivity, "'${rf.name}' history से हटाया गया", Toast.LENGTH_SHORT).show()
+                                },
+                                onClearAllRecents = {
+                                    docCache.clearAll()
+                                    recentsStore.clearAll()
+                                    recentFiles = emptyList()
+                                    Toast.makeText(this@MainActivity, "पूरी history और cached files साफ़ हो गईं", Toast.LENGTH_SHORT).show()
                                 },
                                 errorText = errorText
                             )
