@@ -18,7 +18,9 @@ class RecentFilesStore(context: Context) {
                     uriString = obj.getString("uri"),
                     name = obj.getString("name"),
                     language = obj.optString("lang", OcrLanguage.MIXED.name),
-                    timestamp = obj.optLong("ts", System.currentTimeMillis())
+                    timestamp = obj.optLong("ts", System.currentTimeMillis()),
+                    isCached = obj.optBoolean("cached", false),
+                    projectId = obj.optString("pid", "")
                 )
             }
         } catch (_: Exception) {
@@ -27,9 +29,12 @@ class RecentFilesStore(context: Context) {
     }
 
     fun add(file: RecentFile) {
-        val current = getAll().filterNot { it.uriString == file.uriString }.toMutableList()
+        val current = getAll().filterNot {
+            (file.projectId.isNotBlank() && it.projectId == file.projectId) ||
+                it.uriString == file.uriString
+        }.toMutableList()
         current.add(0, file)
-        val trimmed = current.take(15)
+        val trimmed = current.take(20)
         val arr = JSONArray()
         trimmed.forEach {
             arr.put(
@@ -38,6 +43,8 @@ class RecentFilesStore(context: Context) {
                     .put("name", it.name)
                     .put("lang", it.language)
                     .put("ts", it.timestamp)
+                    .put("cached", it.isCached)
+                    .put("pid", it.projectId)
             )
         }
         prefs.edit().putString(key, arr.toString()).apply()

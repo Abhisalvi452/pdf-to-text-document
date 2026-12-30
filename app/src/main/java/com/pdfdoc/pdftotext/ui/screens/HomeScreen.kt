@@ -6,7 +6,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -22,7 +24,10 @@ fun HomeScreen(
     selectedLanguage: OcrLanguage,
     onLanguageChange: (OcrLanguage) -> Unit,
     recentFiles: List<RecentFile>,
+    hasAiKey: Boolean,
     onPickPdf: () -> Unit,
+    onPickImages: () -> Unit,
+    onOpenAiSettings: () -> Unit,
     onOpenRecent: (RecentFile) -> Unit,
     errorText: String?
 ) {
@@ -30,35 +35,46 @@ fun HomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text(
-            text = "PDF TO TEXT DOCUMENT",
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Text(
-            text = "100% ऑफ़लाइन • बिना लॉगिन • बिना विज्ञापन • बिना AI API",
-            fontSize = 13.sp,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "PDF TO TEXT DOCUMENT",
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = if (hasAiKey) "ऑफ़लाइन Ready • AI Key Configured ✓" else "100% ऑफ़लाइन • बिना लॉगिन • बिना विज्ञापन",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                )
+            }
+            IconButton(onClick = onOpenAiSettings) {
+                Icon(Icons.Default.Settings, contentDescription = "AI Settings")
+            }
+        }
 
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("भाषा चुनें (Language):", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                Text("भाषा चुनें (Language):", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     OcrLanguage.entries.forEach { lang ->
                         FilterChip(
                             selected = selectedLanguage == lang,
                             onClick = { onLanguageChange(lang) },
-                            label = { Text(lang.label, fontSize = 12.sp) }
+                            label = { Text(lang.label, fontSize = 11.sp) }
                         )
                     }
                 }
@@ -69,12 +85,24 @@ fun HomeScreen(
             onClick = onPickPdf,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp),
+                .height(60.dp),
             shape = MaterialTheme.shapes.medium
         ) {
-            Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(26.dp))
-            Spacer(Modifier.width(12.dp))
-            Text("PDF चुनें (Select PDF)", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(10.dp))
+            Text("PDF चुनें (Preview & Scan)", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        }
+
+        OutlinedButton(
+            onClick = onPickImages,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp),
+            shape = MaterialTheme.shapes.medium
+        ) {
+            Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(10.dp))
+            Text("Image / Photo Import (OCR)", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         }
 
         if (!errorText.isNullOrBlank()) {
@@ -85,15 +113,15 @@ fun HomeScreen(
                 Text(
                     text = errorText,
                     color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.padding(14.dp),
-                    fontSize = 14.sp
+                    modifier = Modifier.padding(12.dp),
+                    fontSize = 13.sp
                 )
             }
         }
 
         Text(
-            text = "हाल की फ़ाइलें (Recent Files)",
-            fontSize = 16.sp,
+            text = "हाल की फ़ाइलें (Recent & Saved)",
+            fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold
         )
 
@@ -119,7 +147,7 @@ fun HomeScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(item.name, fontWeight = FontWeight.Medium)
                                 Text(
-                                    text = item.language,
+                                    text = if (item.isCached) "${item.language} • Saved ✓ (बिना re-scan)" else item.language,
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                                 )

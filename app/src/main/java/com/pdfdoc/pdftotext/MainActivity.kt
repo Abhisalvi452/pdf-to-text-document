@@ -16,12 +16,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.pdfdoc.pdftotext.data.*
+import com.pdfdoc.pdftotext.engine.AiService
 import com.pdfdoc.pdftotext.engine.DocumentExporter
+import com.pdfdoc.pdftotext.engine.PageRangeParser
 import com.pdfdoc.pdftotext.engine.PdfProcessor
-import com.pdfdoc.pdftotext.ui.screens.ExportDialog
-import com.pdfdoc.pdftotext.ui.screens.ExportFormat
-import com.pdfdoc.pdftotext.ui.screens.HomeScreen
-import com.pdfdoc.pdftotext.ui.screens.ReaderScreen
+import com.pdfdoc.pdftotext.ui.screens.*
 import com.pdfdoc.pdftotext.ui.theme.PdfToTextTheme
 import kotlinx.coroutines.launch
 
@@ -30,48 +29,63 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val processor = PdfProcessor(applicationContext)
         val recentsStore = RecentFilesStore(applicationContext)
+        val docCache = DocCache(applicationContext)
+        val aiSettings = AiSettings(applicationContext)
 
         setContent {
             var darkMode by remember { mutableStateOf(false) }
             var selectedLanguage by remember { mutableStateOf(OcrLanguage.MIXED) }
             var recentFiles by remember { mutableStateOf(recentsStore.getAll()) }
+            var aiConfig by remember { mutableStateOf(aiSettings.get()) }
             var pages by remember { mutableStateOf<List<PageContent>>(emptyList()) }
             var currentIndex by remember { mutableStateOf(0) }
             var currentDocName by remember { mutableStateOf("Document") }
+            var currentProjectId by remember { mutableStateOf("") }
             var currentUri by remember { mutableStateOf<Uri?>(null) }
             var warningText by remember { mutableStateOf<String?>(null) }
             var errorText by remember { mutableStateOf<String?>(null) }
             var progress by remember { mutableStateOf<ProcessingProgress?>(null) }
             var askPassword by remember { mutableStateOf(false) }
             var passwordInput by remember { mutableStateOf("") }
+            var pendingThumbs by remember { mutableStateOf<List<PageThumb>>(emptyList()) }
+            var pendingTotalPages by remember { mutableStateOf(0) }
             var showExport by remember { mutableStateOf(false) }
+            var showAiSettings by remember { mutableStateOf(false) }
+            var analysisResult by remember { mutableStateOf<AiAnalysisResult?>(null) }
+            var analysisSummary by remember { mutableStateOf("") }
+            var quizJson by remember { mutableStateOf("") }
 
             val scope = rememberCoroutineScope()
 
-            fun startLoad(uri: Uri, password: String? = null) {
+            fun persistCurrentProject(updatedPages: List<PageContent> = pages, summary: String = analysisSummary, qJson: String = quizJson) {
+                val uriStr = currentUri?.toString() ?: ""
+                if (currentProjectId.isNotBlank() && updatedPages.isNotEmpty()) {
+                    docCache.save(currentProjectId, uriStr, currentDocName, selectedLanguage.label, updatedPages, summary, qJson)
+                    recentsStore.add(
+                        RecentFile(uriStr, currentDocName, selectedLanguage.label, System.currentTimeMillis(), true, currentProjectId)
+                    )
+                    recentFiles = recentsStore.getAll()
+                }
+            }
+
+            fun openPdfPreview(uri: Uri, password: String? = null) {
                 currentUri = uri
                 errorText = null
                 warningText = null
                 val name = resolveFileName(uri)
                 currentDocName = name.substringBeforeLast('.')
+                currentProjectId = docCache.projectIdFor(uri.toString())
+
                 scope.launch {
-                    progress = ProcessingProgress(0, 1, "PDF खुल रही है...")
-                    when (val res = processor.processPdf(uri, selectedLanguage, password) { p ->
-                        progress = p
-                    }) {
-                        is PdfProcessor.ProcessResult.Success -> {
+                    progress = ProcessingProgress(0, 1, "PDF पेज प्रीव्यू बन रहा है...")
+                    when (val res = processor.generateThumbnails(uri, password)) {
+                        is PdfProcessor.PreviewResult.Success -> {
                             progress = null
-                            pages = res.pages
-                            warningText = res.warning
-                            currentIndex = 0
                             askPassword = false
-                            passwordInput = ""
-                            recentsStore.add(
-                                RecentFile(uri.toString(), name, selectedLanguage.label, System.currentTimeMillis())
-                            )
-                            recentFiles = recentsStore.getAll()
+                            pendingThumbs = res.thumbs
+                            pendingTotalPages = res.totalPages
                         }
-                        is PdfProcessor.ProcessResult.Failure -> {
+                        is PdfProcessor.PreviewResult.Failure -> {
                             progress = null
                             when (res.error) {
                                 PdfLoadError.PasswordRequired, PdfLoadError.WrongPassword -> {
@@ -85,12 +99,73 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            fun scanPdfPages(uri: Uri, selected: List<Int>?, password: String? = null) {
+                pendingThumbs = emptyList()
+                scope.launch {
+                    progress = ProcessingProgress(0, 1, "PDF प्रोसेस हो रही है...")
+                    when (val res = processor.processPdf(uri, selectedLanguage, password, selected) { p ->
+                        progress = p
+                    }) {
+                        is PdfProcessor.ProcessResult.Success -> {
+                            progress = null
+                            pages = res.pages
+                            warningText = res.warning
+                            currentIndex = 0
+                            passwordInput = ""
+                            analysisSummary = ""
+                            quizJson = ""
+                            persistCurrentProject(res.pages, "", "")
+                        }
+                        is PdfProcessor.ProcessResult.Failure -> {
+                            progress = null
+                            errorText = res.error.message
+                        }
+                    }
+                }
+            }
+
+            val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                 if (uri != null) {
                     try {
                         contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     } catch (_: Exception) {}
-                    startLoad(uri)
+                    val pid = docCache.projectIdFor(uri.toString())
+                    val cached = docCache.load(pid)
+                    if (cached != null && cached.pages.isNotEmpty()) {
+                        currentUri = uri
+                        currentProjectId = pid
+                        currentDocName = cached.name
+                        pages = cached.pages
+                        analysisSummary = cached.analysisSummary
+                        quizJson = cached.quizJson
+                        currentIndex = 0
+                        Toast.makeText(this@MainActivity, "Saved analysis से तुरंत खुल गया (बिना re-scan)!", Toast.LENGTH_SHORT).show()
+                    } else {
+                        openPdfPreview(uri)
+                    }
+                }
+            }
+
+            val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+                if (uris.isNotEmpty()) {
+                    currentUri = uris.first()
+                    currentDocName = "Images_${System.currentTimeMillis() % 100000}"
+                    currentProjectId = docCache.projectIdFor(uris.joinToString("|"))
+                    scope.launch {
+                        progress = ProcessingProgress(0, uris.size, "फ़ोटो प्रोसेस हो रही हैं...")
+                        when (val res = processor.processImages(uris, selectedLanguage) { p -> progress = p }) {
+                            is PdfProcessor.ProcessResult.Success -> {
+                                progress = null
+                                pages = res.pages
+                                currentIndex = 0
+                                persistCurrentProject(res.pages, "", "")
+                            }
+                            is PdfProcessor.ProcessResult.Failure -> {
+                                progress = null
+                                errorText = res.error.message
+                            }
+                        }
+                    }
                 }
             }
 
@@ -117,6 +192,23 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                             }
+                        }
+
+                        pendingThumbs.isNotEmpty() -> {
+                            PageSelectScreen(
+                                docName = currentDocName,
+                                thumbs = pendingThumbs,
+                                totalPages = pendingTotalPages,
+                                onScanFull = {
+                                    val u = currentUri
+                                    if (u != null) scanPdfPages(u, null, passwordInput.ifBlank { null })
+                                },
+                                onScanSelected = { sel ->
+                                    val u = currentUri
+                                    if (u != null) scanPdfPages(u, sel, passwordInput.ifBlank { null })
+                                },
+                                onCancel = { pendingThumbs = emptyList() }
+                            )
                         }
 
                         pages.isNotEmpty() -> {
@@ -149,29 +241,85 @@ class MainActivity : ComponentActivity() {
                                         val nextList = pages.toMutableList().apply { removeAt(idx) }
                                         pages = nextList
                                         currentIndex = idx.coerceAtMost(nextList.lastIndex)
+                                        persistCurrentProject(nextList)
                                     }
                                 },
                                 onReOcrPage = { idx ->
                                     val target = pages.getOrNull(idx)
                                     val imgPath = target?.imagePath
                                     if (target != null && imgPath != null) {
-                                        val docName = target.pageNumber
+                                        val pNum = target.pageNumber
                                         scope.launch {
-                                            progress = ProcessingProgress(docName, pages.size, "पेज $docName का दोबारा OCR...")
+                                            progress = ProcessingProgress(pNum, pages.size, "पेज $pNum का दोबारा OCR...")
                                             val reText = processor.reOcrPage(imgPath, selectedLanguage)
                                             progress = null
                                             if (reText.isNotBlank()) {
-                                                pages = pages.mapIndexed { i, item ->
+                                                val next = pages.mapIndexed { i, item ->
                                                     if (i == idx) item.copy(previousText = item.text, text = reText, source = "OCR")
                                                     else item
                                                 }
+                                                pages = next
+                                                persistCurrentProject(next)
                                             } else {
                                                 Toast.makeText(this@MainActivity, "कोई टेक्स्ट नहीं मिला", Toast.LENGTH_SHORT).show()
                                             }
                                         }
                                     }
                                 },
+                                onAiFormatPage = { idx ->
+                                    val cfg = aiConfig
+                                    val target = pages.getOrNull(idx)
+                                    if (cfg == null || cfg.apiKey.isBlank()) {
+                                        showAiSettings = true
+                                        Toast.makeText(this@MainActivity, "पहले AI Settings में API Key डालें", Toast.LENGTH_SHORT).show()
+                                    } else if (target != null) {
+                                        scope.launch {
+                                            progress = ProcessingProgress(idx + 1, pages.size, "AI से पेज ${target.pageNumber} फॉर्मेट हो रहा है...")
+                                            val res = AiService.formatPage(cfg, target.text, target.imagePath)
+                                            progress = null
+                                            if (res.isSuccess) {
+                                                val formatted = res.getOrThrow()
+                                                val next = pages.mapIndexed { i, item ->
+                                                    if (i == idx) item.copy(previousText = item.text, text = formatted, source = "AI")
+                                                    else item
+                                                }
+                                                pages = next
+                                                persistCurrentProject(next)
+                                                Toast.makeText(this@MainActivity, "AI Formatting हो गई! (Undo उपलब्ध)", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                Toast.makeText(this@MainActivity, res.exceptionOrNull()?.message ?: "AI Error", Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    }
+                                },
+                                onAiQuizAnalyze = {
+                                    val cfg = aiConfig
+                                    if (cfg == null || cfg.apiKey.isBlank()) {
+                                        showAiSettings = true
+                                        Toast.makeText(this@MainActivity, "पहले AI Settings में API Key डालें", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        scope.launch {
+                                            progress = ProcessingProgress(1, 1, "AI Document Analysis & Quiz JSON बन रहा है...")
+                                            val res = AiService.analyzeAndBuildQuiz(cfg, pages, currentDocName)
+                                            progress = null
+                                            if (res.isSuccess) {
+                                                val ar = res.getOrThrow()
+                                                analysisResult = ar
+                                                analysisSummary = ar.summary
+                                                quizJson = ar.quizJson
+                                                persistCurrentProject(pages, ar.summary, ar.quizJson)
+                                            } else {
+                                                Toast.makeText(this@MainActivity, res.exceptionOrNull()?.message ?: "Analysis Error", Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    }
+                                },
+                                onSaveCache = {
+                                    persistCurrentProject()
+                                    Toast.makeText(this@MainActivity, "Project Save हो गया ✓", Toast.LENGTH_SHORT).show()
+                                },
                                 onOpenExport = { showExport = true },
+                                onOpenAiSettings = { showAiSettings = true },
                                 onBackHome = { pages = emptyList() }
                             )
                         }
@@ -181,11 +329,65 @@ class MainActivity : ComponentActivity() {
                                 selectedLanguage = selectedLanguage,
                                 onLanguageChange = { selectedLanguage = it },
                                 recentFiles = recentFiles,
-                                onPickPdf = { picker.launch(arrayOf("application/pdf")) },
-                                onOpenRecent = { rf -> startLoad(Uri.parse(rf.uriString)) },
+                                hasAiKey = aiConfig?.apiKey?.isNotBlank() == true,
+                                onPickPdf = { pdfPicker.launch(arrayOf("application/pdf")) },
+                                onPickImages = { imagePicker.launch(arrayOf("image/*")) },
+                                onOpenAiSettings = { showAiSettings = true },
+                                onOpenRecent = { rf ->
+                                    val cached = if (rf.projectId.isNotBlank()) docCache.load(rf.projectId) else null
+                                    if (cached != null && cached.pages.isNotEmpty()) {
+                                        currentProjectId = cached.projectId
+                                        currentDocName = cached.name
+                                        currentUri = if (cached.uriString.isNotBlank()) Uri.parse(cached.uriString) else null
+                                        pages = cached.pages
+                                        analysisSummary = cached.analysisSummary
+                                        quizJson = cached.quizJson
+                                        currentIndex = 0
+                                    } else {
+                                        openPdfPreview(Uri.parse(rf.uriString))
+                                    }
+                                },
                                 errorText = errorText
                             )
                         }
+                    }
+
+                    if (showAiSettings) {
+                        AiSettingsDialog(
+                            current = aiConfig,
+                            onSave = { cfg ->
+                                aiSettings.save(cfg)
+                                aiConfig = cfg
+                                showAiSettings = false
+                                Toast.makeText(this@MainActivity, "AI Settings सेव हो गई!", Toast.LENGTH_SHORT).show()
+                            },
+                            onClear = {
+                                aiSettings.clear()
+                                aiConfig = null
+                                showAiSettings = false
+                            },
+                            onDismiss = { showAiSettings = false }
+                        )
+                    }
+
+                    analysisResult?.let { ar ->
+                        QuizResultDialog(
+                            analysis = ar,
+                            onSaveQuizJson = {
+                                val file = DocumentExporter.exportQuizJson(this@MainActivity, currentDocName, ar.quizJson)
+                                val ok = DocumentExporter.saveToDownloads(this@MainActivity, file, "application/json")
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    if (ok) "Quiz JSON Downloads में सेव: ${file.name}" else "सेव में त्रुटि",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            },
+                            onShareQuizJson = {
+                                val file = DocumentExporter.exportQuizJson(this@MainActivity, currentDocName, ar.quizJson)
+                                DocumentExporter.shareFile(this@MainActivity, file, "application/json")
+                            },
+                            onDismiss = { analysisResult = null }
+                        )
                     }
 
                     if (askPassword) {
@@ -202,7 +404,7 @@ class MainActivity : ComponentActivity() {
                             },
                             confirmButton = {
                                 Button(onClick = {
-                                    currentUri?.let { startLoad(it, passwordInput) }
+                                    currentUri?.let { openPdfPreview(it, passwordInput) }
                                 }) { Text("खोलें") }
                             },
                             dismissButton = {
@@ -215,21 +417,55 @@ class MainActivity : ComponentActivity() {
                         ExportDialog(
                             currentPageNumber = pages[currentIndex].pageNumber,
                             totalPages = pages.size,
+                            hasQuizJson = quizJson.isNotBlank(),
                             onDismiss = { showExport = false },
-                            onExport = { fmt, onlyCurrent, share ->
+                            onExport = { fmt, rangeStr, share ->
                                 showExport = false
-                                val exportPages = if (onlyCurrent) listOf(pages[currentIndex]) else pages
-                                val file = when (fmt) {
-                                    ExportFormat.PDF -> DocumentExporter.exportReadablePdf(this@MainActivity, currentDocName, exportPages)
-                                    ExportFormat.DOCX -> DocumentExporter.exportDocx(this@MainActivity, currentDocName, exportPages)
-                                    ExportFormat.TXT -> DocumentExporter.exportTxt(this@MainActivity, currentDocName, exportPages)
-                                }
-                                if (share) {
-                                    DocumentExporter.shareFile(this@MainActivity, file, fmt.mime)
+                                if (fmt == ExportFormat.QUIZ_JSON) {
+                                    val f = DocumentExporter.exportQuizJson(this@MainActivity, currentDocName, quizJson)
+                                    if (share) DocumentExporter.shareFile(this@MainActivity, f, fmt.mime)
+                                    else {
+                                        val ok = DocumentExporter.saveToDownloads(this@MainActivity, f, fmt.mime)
+                                        Toast.makeText(this@MainActivity, if (ok) "Saved: ${f.name}" else "Error", Toast.LENGTH_LONG).show()
+                                    }
                                 } else {
-                                    val saved = DocumentExporter.saveToDownloads(this@MainActivity, file, fmt.mime)
-                                    val msg = if (saved) "Downloads फ़ोल्डर में सेव हो गया: ${file.name}" else "सेव करने में त्रुटि हुई"
-                                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                                    val parsed = PageRangeParser.parse(rangeStr, pages.size)
+                                    if (parsed.isFailure) {
+                                        Toast.makeText(this@MainActivity, parsed.exceptionOrNull()?.message ?: "Invalid range", Toast.LENGTH_LONG).show()
+                                    } else {
+                                        val selectedIndices = parsed.getOrThrow().map { it - 1 }.filter { it in pages.indices }
+                                        val exportPages = selectedIndices.map { pages[it] }
+                                        if (fmt == ExportFormat.JPG) {
+                                            val files = DocumentExporter.exportJpgPages(this@MainActivity, currentDocName, exportPages)
+                                            if (share && files.isNotEmpty()) {
+                                                DocumentExporter.shareFile(this@MainActivity, files.first(), fmt.mime)
+                                            } else {
+                                                var savedCount = 0
+                                                files.forEach { jf ->
+                                                    if (DocumentExporter.saveToDownloads(this@MainActivity, jf, fmt.mime)) savedCount++
+                                                }
+                                                Toast.makeText(this@MainActivity, "$savedCount JPG pages saved to Downloads", Toast.LENGTH_LONG).show()
+                                            }
+                                        } else {
+                                            val file = when (fmt) {
+                                                ExportFormat.PDF -> DocumentExporter.exportReadablePdf(this@MainActivity, currentDocName, exportPages)
+                                                ExportFormat.DOCX -> DocumentExporter.exportDocx(this@MainActivity, currentDocName, exportPages)
+                                                ExportFormat.TXT -> DocumentExporter.exportTxt(this@MainActivity, currentDocName, exportPages)
+                                                ExportFormat.JSON -> DocumentExporter.exportJson(this@MainActivity, currentDocName, exportPages, analysisSummary)
+                                                else -> DocumentExporter.exportTxt(this@MainActivity, currentDocName, exportPages)
+                                            }
+                                            if (share) {
+                                                DocumentExporter.shareFile(this@MainActivity, file, fmt.mime)
+                                            } else {
+                                                val ok = DocumentExporter.saveToDownloads(this@MainActivity, file, fmt.mime)
+                                                Toast.makeText(
+                                                    this@MainActivity,
+                                                    if (ok) "Downloads में सेव: ${file.name}" else "सेव करने में त्रुटि",
+                                                    Toast.LENGTH_LONG
+                                                ).show()
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         )

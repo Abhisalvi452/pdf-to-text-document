@@ -19,8 +19,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,7 +41,11 @@ fun ReaderScreen(
     onUndoPage: (Int) -> Unit,
     onDeletePage: (Int) -> Unit,
     onReOcrPage: (Int) -> Unit,
+    onAiFormatPage: (Int) -> Unit,
+    onAiQuizAnalyze: () -> Unit,
+    onSaveCache: () -> Unit,
     onOpenExport: () -> Unit,
+    onOpenAiSettings: () -> Unit,
     onBackHome: () -> Unit
 ) {
     val page = pages.getOrNull(currentIndex) ?: return
@@ -53,7 +57,6 @@ fun ReaderScreen(
     val clipboard = LocalClipboardManager.current
 
     val doubts = remember(page.text) { OfflineTextFixer.findDoubtWords(page.text) }
-
     val pageBitmap = remember(page.imagePath) {
         page.imagePath?.let { BitmapFactory.decodeFile(it) }
     }
@@ -61,7 +64,7 @@ fun ReaderScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
             title = {
-                Text("पेज ${page.pageNumber}/${pages.size} (${page.source})", fontSize = 15.sp)
+                Text("पेज ${page.pageNumber}/${pages.size} (${page.source})", fontSize = 14.sp)
             },
             navigationIcon = {
                 IconButton(onClick = onBackHome) {
@@ -69,13 +72,19 @@ fun ReaderScreen(
                 }
             },
             actions = {
+                IconButton(onClick = onSaveCache) {
+                    Icon(Icons.Default.Save, contentDescription = "Save")
+                }
+                IconButton(onClick = onOpenAiSettings) {
+                    Icon(Icons.Default.Settings, contentDescription = "AI Settings")
+                }
                 IconButton(onClick = { showSearch = !showSearch }) {
                     Icon(Icons.Default.Search, contentDescription = "Search")
                 }
                 IconButton(onClick = { fontSize = (fontSize - 2f).coerceAtLeast(12f) }) {
                     Icon(Icons.Default.Remove, contentDescription = "A-")
                 }
-                IconButton(onClick = { fontSize = (fontSize + 2f).coerceAtLeast(12f).coerceAtMost(28f) }) {
+                IconButton(onClick = { fontSize = (fontSize + 2f).coerceAtMost(28f) }) {
                     Icon(Icons.Default.Add, contentDescription = "A+")
                 }
                 IconButton(onClick = onToggleDarkMode) {
@@ -118,7 +127,6 @@ fun ReaderScreen(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Top: Original Page Image
             if (pageBitmap != null) {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Image(
@@ -132,7 +140,7 @@ fun ReaderScreen(
                 }
             }
 
-            // Offline Fix & Formatting Toolbar
+            // Offline & OCR Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -144,23 +152,37 @@ fun ReaderScreen(
                         showPreviewDiff = true
                     },
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                ) {
-                    Text("ऑफ़लाइन Fix", fontSize = 12.sp)
-                }
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                ) { Text("Offline Fix", fontSize = 12.sp) }
+
                 OutlinedButton(
                     onClick = { onUndoPage(currentIndex) },
                     enabled = page.previousText != null,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Text("Undo", fontSize = 12.sp)
-                }
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                ) { Text("Undo", fontSize = 12.sp) }
+
                 OutlinedButton(
                     onClick = { onReOcrPage(currentIndex) },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Text("Re-OCR", fontSize = 12.sp)
-                }
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                ) { Text("Re-OCR", fontSize = 12.sp) }
+            }
+
+            // Optional AI Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilledTonalButton(
+                    onClick = { onAiFormatPage(currentIndex) },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                ) { Text("AI Format Page", fontSize = 12.sp) }
+
+                FilledTonalButton(
+                    onClick = onAiQuizAnalyze,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                ) { Text("AI Quiz JSON", fontSize = 12.sp) }
             }
 
             // Quick Formatting Bar
@@ -170,26 +192,22 @@ fun ReaderScreen(
             ) {
                 AssistChip(
                     onClick = { onUpdatePageText(currentIndex, "# " + page.text, true) },
-                    label = { Text("H1", fontSize = 12.sp) }
+                    label = { Text("H1", fontSize = 11.sp) }
                 )
                 AssistChip(
                     onClick = { onUpdatePageText(currentIndex, page.text + "\n• ", true) },
-                    label = { Text("• Bullet", fontSize = 12.sp) }
+                    label = { Text("• Bullet", fontSize = 11.sp) }
+                )
+                AssistChip(
+                    onClick = { onUpdatePageText(currentIndex, page.text + "\nCol1 | Col2", true) },
+                    label = { Text("Table", fontSize = 11.sp) }
                 )
                 AssistChip(
                     onClick = { clipboard.setText(AnnotatedString(page.text)) },
-                    label = { Text("Copy Page", fontSize = 12.sp) }
-                )
-                AssistChip(
-                    onClick = {
-                        val all = pages.joinToString("\n\n---\n\n") { it.text }
-                        clipboard.setText(AnnotatedString(all))
-                    },
-                    label = { Text("Copy All", fontSize = 12.sp) }
+                    label = { Text("Copy", fontSize = 11.sp) }
                 )
             }
 
-            // Highlighted Doubt Words (yellow tap-to-fix chips)
             if (doubts.isNotEmpty()) {
                 Text(
                     "संशय वाले शब्द (टैप करके ठीक करें):",
@@ -217,7 +235,6 @@ fun ReaderScreen(
                 }
             }
 
-            // Search Highlight Preview
             if (searchQuery.isNotBlank()) {
                 val highlighted = buildAnnotatedString {
                     append(page.text)
@@ -236,7 +253,6 @@ fun ReaderScreen(
                 }
             }
 
-            // Bottom: Editable Document Text
             OutlinedTextField(
                 value = page.text,
                 onValueChange = { onUpdatePageText(currentIndex, it, false) },
@@ -248,7 +264,6 @@ fun ReaderScreen(
             )
         }
 
-        // Bottom Navigation + Actions Bar
         Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
@@ -297,7 +312,7 @@ fun ReaderScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showPreviewDiff = false }) { Text("रखें (Keep)") }
+                TextButton(onClick = { showPreviewDiff = false }) { Text("रखें") }
             },
             dismissButton = {
                 TextButton(onClick = {
@@ -315,7 +330,7 @@ fun ReaderScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (doubt.suggestions.isEmpty()) {
-                        Text("कोई ऑटो सुझाव नहीं मिला। आप नीचे एडिटर में इसे सीधे बदल सकते हैं।")
+                        Text("कोई ऑटो सुझाव नहीं मिला। नीचे एडिटर में सीधे बदलें।")
                     } else {
                         doubt.suggestions.forEach { sug ->
                             Button(
@@ -325,15 +340,13 @@ fun ReaderScreen(
                                     selectedDoubt = null
                                 },
                                 modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(sug)
-                            }
+                            ) { Text(sug) }
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { selectedDoubt = null }) { Text("बंद करें") }
+                TextButton(onClick = { selectedDoubt = null }) { Text("बंद") }
             }
         )
     }
