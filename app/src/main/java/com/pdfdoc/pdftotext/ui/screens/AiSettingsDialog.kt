@@ -5,6 +5,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -14,10 +15,14 @@ import com.pdfdoc.pdftotext.data.AiConfig
 import com.pdfdoc.pdftotext.engine.AiService
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AiSettingsDialog(
     current: AiConfig?,
-    onSave: (AiConfig) -> Unit,
+    currentQuizPrompt: String,
+    defaultQuizPrompt: String,
+    onSave: (AiConfig, String) -> Unit,
+    onResetQuizPrompt: () -> Unit,
     onClear: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -25,6 +30,7 @@ fun AiSettingsDialog(
     var baseUrl by remember { mutableStateOf(current?.baseUrl ?: AiConfig.defaultBaseUrl("gemini")) }
     var apiKey by remember { mutableStateOf(current?.apiKey ?: "") }
     var model by remember { mutableStateOf(current?.model ?: "") }
+    var quizPrompt by remember { mutableStateOf(currentQuizPrompt) }
     var fetchedModels by remember { mutableStateOf<List<String>>(emptyList()) }
     var loadingModels by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf("") }
@@ -32,7 +38,7 @@ fun AiSettingsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("AI API Settings (Optional)") },
+        title = { Text("AI API & JSON Settings") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -102,9 +108,10 @@ fun AiSettingsDialog(
                 if (fetchedModels.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         fetchedModels.take(6).forEach { m ->
+                            val tag = if (AiService.isVisionModel(provider, m)) "Vision" else "Text"
                             AssistChip(
                                 onClick = { model = m },
-                                label = { Text(m, fontSize = 11.sp) }
+                                label = { Text("$m ($tag)", fontSize = 11.sp) }
                             )
                         }
                     }
@@ -116,17 +123,56 @@ fun AiSettingsDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                HorizontalDivider()
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Quiz Bot JSON Format Prompt",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    TextButton(
+                        onClick = {
+                            quizPrompt = defaultQuizPrompt
+                            onResetQuizPrompt()
+                            statusText = "Quiz JSON prompt default पर रीसेट हो गया।"
+                        },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text("Reset Default", fontSize = 11.sp)
+                    }
+                }
+                Text(
+                    "APK रीबिल्ड किए बिना यहाँ से bot JSON schema/prompt बदल सकते हैं।",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                )
+                OutlinedTextField(
+                    value = quizPrompt,
+                    onValueChange = { quizPrompt = it },
+                    label = { Text("Quiz JSON Prompt & Schema") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 140.dp, max = 260.dp),
+                    minLines = 6,
+                    maxLines = 12
+                )
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(AiConfig(provider, apiKey, model, baseUrl)) }) {
+            Button(onClick = { onSave(AiConfig(provider, apiKey, model, baseUrl), quizPrompt) }) {
                 Text("Save")
             }
         },
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (current != null) {
-                    TextButton(onClick = onClear) { Text("Clear") }
+                    TextButton(onClick = onClear) { Text("Clear Key") }
                 }
                 TextButton(onClick = onDismiss) { Text("Cancel") }
             }

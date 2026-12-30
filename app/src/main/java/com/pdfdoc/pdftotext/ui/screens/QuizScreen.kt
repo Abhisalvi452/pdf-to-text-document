@@ -20,21 +20,27 @@ fun QuizResultDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("AI Analysis & Quiz Bot JSON") },
+        title = { Text("Quiz Bot JSON Ready") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Type: ${analysis.documentType}", fontWeight = FontWeight.Bold)
-                Text("Questions Ready: ${analysis.totalQuestions}", fontWeight = FontWeight.SemiBold)
+                if (analysis.title.isNotBlank()) {
+                    Text("Title: ${analysis.title}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+                if (analysis.folderPath.isNotBlank()) {
+                    Text("Folder: ${analysis.folderPath}", fontSize = 12.sp)
+                }
+                Text("Questions Ready: ${analysis.totalQuestions}", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text("Negative Marking: 0 • Telegram Poll Safe Lengths ✓", fontSize = 11.sp, color = MaterialTheme.colorScheme.secondary)
                 if (analysis.summary.isNotBlank()) {
-                    Text(analysis.summary, fontSize = 13.sp)
+                    Text(analysis.summary, fontSize = 12.sp)
                 }
                 Text("JSON Preview:", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = analysis.quizJson.take(1200),
+                        text = analysis.quizJson.take(1500),
                         fontSize = 11.sp,
                         modifier = Modifier.padding(8.dp)
                     )

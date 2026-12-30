@@ -79,8 +79,12 @@ object DocumentExporter {
 
     fun exportQuizJson(context: Context, baseName: String, quizJson: String): File {
         val out = File(exportDir(context), "${baseName}_quiz.json")
-        val validated = JSONObject(quizJson).toString(2)
-        out.writeText(validated, Charsets.UTF_8)
+        val normalized = try {
+            AiService.normalizeQuizJson(quizJson, baseName)
+        } catch (_: Exception) {
+            JSONObject(quizJson).toString(2)
+        }
+        out.writeText(normalized, Charsets.UTF_8)
         return out
     }
 

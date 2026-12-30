@@ -31,12 +31,18 @@ class MainActivity : ComponentActivity() {
         val recentsStore = RecentFilesStore(applicationContext)
         val docCache = DocCache(applicationContext)
         val aiSettings = AiSettings(applicationContext)
+        val promptStore = PromptTemplateStore(applicationContext)
 
         setContent {
             var darkMode by remember { mutableStateOf(false) }
             var selectedLanguage by remember { mutableStateOf(OcrLanguage.MIXED) }
             var recentFiles by remember { mutableStateOf(recentsStore.getAll()) }
             var aiConfig by remember { mutableStateOf(aiSettings.get()) }
+            var promptTemplates by remember { mutableStateOf(promptStore.getAllTemplates()) }
+            var lastTemplateId by remember { mutableStateOf(promptStore.getLastSelectedTemplateId()) }
+            var sendImageIfVision by remember { mutableStateOf(promptStore.getSendImageIfVision()) }
+            var quizPrompt by remember { mutableStateOf(promptStore.getQuizPrompt()) }
+            var showFormatDialogIndex by remember { mutableStateOf<Int?>(null) }
             var pages by remember { mutableStateOf<List<PageContent>>(emptyList()) }
             var currentIndex by remember { mutableStateOf(0) }
             var currentDocName by remember { mutableStateOf("Document") }
@@ -273,23 +279,7 @@ class MainActivity : ComponentActivity() {
                                         showAiSettings = true
                                         Toast.makeText(this@MainActivity, "पहले AI Settings में API Key डालें", Toast.LENGTH_SHORT).show()
                                     } else if (target != null) {
-                                        scope.launch {
-                                            progress = ProcessingProgress(idx + 1, pages.size, "AI से पेज ${target.pageNumber} फॉर्मेट हो रहा है...")
-                                            val res = AiService.formatPage(cfg, target.text, target.imagePath)
-                                            progress = null
-                                            if (res.isSuccess) {
-                                                val formatted = res.getOrThrow()
-                                                val next = pages.mapIndexed { i, item ->
-                                                    if (i == idx) item.copy(previousText = item.text, text = formatted, source = "AI")
-                                                    else item
-                                                }
-                                                pages = next
-                                                persistCurrentProject(next)
-                                                Toast.makeText(this@MainActivity, "AI Formatting हो गई! (Undo उपलब्ध)", Toast.LENGTH_SHORT).show()
-                                            } else {
-                                                Toast.makeText(this@MainActivity, res.exceptionOrNull()?.message ?: "AI Error", Toast.LENGTH_LONG).show()
-                                            }
-                                        }
+                                        showFormatDialogIndex = idx
                                     }
                                 },
                                 onAiQuizAnalyze = {
@@ -300,7 +290,7 @@ class MainActivity : ComponentActivity() {
                                     } else {
                                         scope.launch {
                                             progress = ProcessingProgress(1, 1, "AI Document Analysis & Quiz JSON बन रहा है...")
-                                            val res = AiService.analyzeAndBuildQuiz(cfg, pages, currentDocName)
+                                            val res = AiService.analyzeAndBuildQuiz(cfg, pages, currentDocName, quizPrompt)
                                             progress = null
                                             if (res.isSuccess) {
                                                 val ar = res.getOrThrow()
@@ -355,19 +345,89 @@ class MainActivity : ComponentActivity() {
                     if (showAiSettings) {
                         AiSettingsDialog(
                             current = aiConfig,
-                            onSave = { cfg ->
+                            currentQuizPrompt = quizPrompt,
+                            defaultQuizPrompt = PromptTemplateStore.DEFAULT_QUIZ_PROMPT,
+                            onSave = { cfg, newQuizPrompt ->
                                 aiSettings.save(cfg)
                                 aiConfig = cfg
+                                promptStore.saveQuizPrompt(newQuizPrompt)
+                                quizPrompt = promptStore.getQuizPrompt()
                                 showAiSettings = false
-                                Toast.makeText(this@MainActivity, "AI Settings सेव हो गई!", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(this@MainActivity, "AI & JSON Settings सेव हो गई!", Toast.LENGTH_SHORT).show()
+                            },
+                            onResetQuizPrompt = {
+                                quizPrompt = promptStore.resetQuizPrompt()
                             },
                             onClear = {
                                 aiSettings.clear()
                                 aiConfig = null
                                 showAiSettings = false
+                                Toast.makeText(this@MainActivity, "API Key हटाई गई (Templates सुरक्षित हैं)", Toast.LENGTH_SHORT).show()
                             },
                             onDismiss = { showAiSettings = false }
                         )
+                    }
+
+                    showFormatDialogIndex?.let { targetIdx ->
+                        val cfg = aiConfig
+                        val target = pages.getOrNull(targetIdx)
+                        if (cfg != null && target != null) {
+                            AiFormatDialog(
+                                pageNumber = target.pageNumber,
+                                aiConfig = cfg,
+                                templates = promptTemplates,
+                                initialSelectedId = lastTemplateId,
+                                initialSendImageIfVision = sendImageIfVision,
+                                hasPageImage = !target.imagePath.isNullOrBlank(),
+                                onSelectTemplate = { tplId ->
+                                    promptStore.setLastSelectedTemplateId(tplId)
+                                    lastTemplateId = tplId
+                                },
+                                onSaveTemplate = { name, prompt, existingCustomId ->
+                                    val saved = promptStore.saveCustomTemplate(name, prompt, existingCustomId)
+                                    promptTemplates = promptStore.getAllTemplates()
+                                    lastTemplateId = saved.id
+                                    saved
+                                },
+                                onDeleteTemplate = { id ->
+                                    promptStore.deleteCustomTemplate(id)
+                                    promptTemplates = promptStore.getAllTemplates()
+                                    lastTemplateId = promptStore.getLastSelectedTemplateId()
+                                },
+                                onToggleSendImage = { enabled ->
+                                    promptStore.setSendImageIfVision(enabled)
+                                    sendImageIfVision = enabled
+                                },
+                                onRunFormat = { customPrompt, useImage ->
+                                    showFormatDialogIndex = null
+                                    scope.launch {
+                                        progress = ProcessingProgress(targetIdx + 1, pages.size, "AI से पेज ${target.pageNumber} फॉर्मेट हो रहा है...")
+                                        val res = AiService.formatPage(
+                                            config = cfg,
+                                            rawText = target.text,
+                                            imagePath = target.imagePath,
+                                            customPrompt = customPrompt,
+                                            sendImageIfVision = useImage
+                                        )
+                                        progress = null
+                                        if (res.isSuccess) {
+                                            val out = res.getOrThrow()
+                                            val next = pages.mapIndexed { i, item ->
+                                                if (i == targetIdx) item.copy(previousText = item.text, text = out.text, source = "AI")
+                                                else item
+                                            }
+                                            pages = next
+                                            persistCurrentProject(next)
+                                            val modeMsg = if (out.usedImage) "Vision + Image (${out.usedModel})" else "OCR Layout Text (${out.usedModel})"
+                                            Toast.makeText(this@MainActivity, "AI Format Done via $modeMsg (Undo उपलब्ध)", Toast.LENGTH_LONG).show()
+                                        } else {
+                                            Toast.makeText(this@MainActivity, res.exceptionOrNull()?.message ?: "AI Error", Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                },
+                                onDismiss = { showFormatDialogIndex = null }
+                            )
+                        }
                     }
 
                     analysisResult?.let { ar ->

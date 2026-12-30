@@ -47,7 +47,17 @@ data class AiAnalysisResult(
     val documentType: String,
     val summary: String,
     val totalQuestions: Int,
-    val quizJson: String
+    val quizJson: String,
+    val title: String = "",
+    val category: String = "",
+    val subject: String = "",
+    val folderPath: String = ""
+)
+
+data class AiFormatResponse(
+    val text: String,
+    val usedImage: Boolean,
+    val usedModel: String
 )
 
 sealed class PdfLoadError(val message: String) {

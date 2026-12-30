@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.sp
 import com.pdfdoc.pdftotext.data.OcrLanguage
 import com.pdfdoc.pdftotext.data.RecentFile
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     selectedLanguage: OcrLanguage,
